@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Camera Check</title>
+<meta name="viewport" content="width=360, initial-scale=1">
+<!-- Fonts: Barlow Condensed (labels) and VT323 (LCD). For the shipped app, bundle these
+     font files locally instead of loading them from Google Fonts. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,600&amp;family=VT323&amp;display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ok-fg: #5dff8a;   --ok-bg: #06130a;   --ok-dim: #25522f;   --ok-glow: rgba(93, 255, 138, 0.55);
+    --slow-fg: #ffc040; --slow-bg: #1a1203; --slow-dim: #5a4510; --slow-glow: rgba(255, 192, 64, 0.55);
+    --none-fg: #ff6b5e; --none-bg: #1a0706; --none-dim: #5c2420; --none-glow: rgba(255, 107, 94, 0.55);
+    --label: #aab0ba;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { width: 360px; height: 124px; overflow: hidden; font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+
+  /* state colours are swapped by one attribute on #plate: data-state="ok" | "slow" | "none" */
+  #plate[data-state="ok"]   { --fg: var(--ok-fg);   --bg: var(--ok-bg);   --dim: var(--ok-dim);   --glow: var(--ok-glow);   --knob: 120deg; }
+  #plate[data-state="slow"] { --fg: var(--slow-fg); --bg: var(--slow-bg); --dim: var(--slow-dim); --glow: var(--slow-glow); --knob: -100deg; }
+  #plate[data-state="none"] { --fg: var(--none-fg); --bg: var(--none-bg); --dim: var(--none-dim); --glow: var(--none-glow); --knob: -135deg; }
+
+  #plate {
+    width: 360px; height: 124px; box-sizing: border-box; padding: 8px 12px 10px;
+    display: flex; flex-direction: column; gap: 6px;
+    background: linear-gradient(180deg, #3d4045 0%, #26282c 10%, #1b1c1f 100%);
+    border: 2px solid #0a0a0b; border-radius: 10px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    user-select: none; -webkit-user-select: none; cursor: grab;
+  }
+  #plate:active { cursor: grabbing; }
+  #plate * { pointer-events: none; }   /* so dragging works from anywhere on the plate */
+
+  .top { height: 14px; flex: none; display: flex; justify-content: space-between; align-items: center;
+         font-size: 12px; font-weight: 600; letter-spacing: 0.16em; color: var(--label); }
+  .top .name { font-style: italic; }
+
+  .row { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; }
+
+  .knobcol { width: 60px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .knob { position: relative; width: 50px; height: 50px; box-sizing: border-box; border-radius: 50%;
+          background: repeating-conic-gradient(#4a4d53 0deg 6deg, #1a1b1e 6deg 12deg);
+          border: 2px solid #0a0a0b;
+          box-shadow: 0 3px 6px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.2);
+          transform: rotate(var(--knob)); transition: transform 0.35s ease; }
+  .knob .cap { position: absolute; inset: 7px; border-radius: 50%;
+               background: radial-gradient(circle at 35% 30%, #6d7077, #2c2e32 70%);
+               box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.25); }
+  .knob .notch { position: absolute; left: 50%; top: 2px; width: 4px; height: 13px; margin-left: -2px;
+                 border-radius: 2px; background: #ff8a1f; }
+  .small { font-size: 11px; font-weight: 600; letter-spacing: 0.16em; color: var(--label); }
+
+  .lcd { position: relative; flex: 1; min-width: 0; height: 82px; box-sizing: border-box; padding: 6px 10px;
+         display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+         border-radius: 6px; border: 2px solid #0a0a0b; background: var(--bg);
+         box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.12); }
+  .flags { display: flex; gap: 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.14em; }
+  .flags span { color: var(--dim); }
+  .flags span.on { color: var(--fg); }
+  .line { font-family: 'VT323', ui-monospace, Menlo, monospace; font-size: 26px; line-height: 1;
+          white-space: pre; overflow: hidden; text-overflow: ellipsis;
+          color: var(--fg); text-shadow: 0 0 6px var(--glow); }
+  .scan { position: absolute; inset: 0;
+          background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0px, rgba(0, 0, 0, 0.22) 1px, transparent 1px, transparent 3px); }
+
+  .ledcol { width: 34px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .led { width: 12px; height: 12px; border-radius: 50%; background: var(--fg);
+         box-shadow: 0 0 8px 2px var(--glow), inset 0 -1px 2px rgba(0, 0, 0, 0.4); }
+</style>
+</head>
+<body>
+<div id="plate" data-state="none" data-tauri-drag-region role="status" aria-live="polite">
+  <div class="top"><span class="name">CAMERA CHECK</span><span>CC-9000</span></div>
+  <div class="row">
+    <div class="knobcol">
+      <div class="knob" aria-hidden="true"><div class="cap"></div><div class="notch"></div></div>
+      <div class="small">LINK</div>
+    </div>
+    <div class="lcd">
+      <div class="flags" aria-hidden="true"><span id="f-link">LINK</span><span id="f-usb3">USB3</span><span id="f-slow">SLOW</span></div>
+      <div class="line" id="line1">NO CAMERA</div>
+      <div class="line" id="line2">CHECK CABLE</div>
+      <div class="scan" aria-hidden="true"></div>
+    </div>
+    <div class="ledcol">
+      <span class="led" aria-hidden="true"></span>
+      <div class="small">CAM</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ---- The one function the app backend calls --------------------------------------
+  //   cameraCheck.update({ connected: true, mbps: 5000, model: "EOS R6", mp: 20.1 })
+  //   cameraCheck.update({ connected: false })
+  //   mbps: negotiated USB link speed in megabits per second (null/undefined if unknown)
+  //   mp:   megapixels, or null/undefined if the model isn't in the built-in table
+  (function () {
+    var plate = document.getElementById('plate');
+    var l1 = document.getElementById('line1');
+    var l2 = document.getElementById('line2');
+    var fLink = document.getElementById('f-link');
+    var fUsb3 = document.getElementById('f-usb3');
+    var fSlow = document.getElementById('f-slow');
+
+    function speedText(mbps) {
+      return mbps >= 1000 ? (mbps / 1000).toString().replace(/\.0$/, '') + 'Gb/s' : Math.round(mbps) + 'Mb/s';
+    }
+    function mpText(mp) {
+      return (Math.round(mp * 10) % 10 === 0 ? String(Math.round(mp)) : mp.toFixed(1)) + 'MP';
+    }
+
+    function update(s) {
+      s = s || {};
+      var connected = !!s.connected;
+      var hasSpeed = typeof s.mbps === 'number' && s.mbps > 0;
+      var fast = connected && hasSpeed && s.mbps >= 5000;
+      var state = !connected ? 'none' : (hasSpeed && !fast ? 'slow' : 'ok');
+      plate.setAttribute('data-state', state);
+
+      if (!connected) {
+        l1.textContent = 'NO CAMERA';
+        l2.textContent = 'CHECK CABLE';
+      } else {
+        var name = (s.model || 'CAMERA').toUpperCase();
+        l1.textContent = typeof s.mp === 'number' ? name + '  ' + mpText(s.mp) : name;
+        if (!hasSpeed) l2.textContent = 'SPEED  N/A';
+        else if (fast) l2.textContent = speedText(s.mbps) + '  ' + (s.mbps / 8000).toFixed(1) + 'GB/s';
+        else l2.textContent = speedText(s.mbps) + '  SLOW';
+      }
+      fLink.className = connected ? 'on' : '';
+      fUsb3.className = fast ? 'on' : '';
+      fSlow.className = state === 'slow' ? 'on' : '';
+      fit(l1); fit(l2);
+    }
+
+    // Shrink an LCD line until it fits, so a missing font or a long model name never gets cut off.
+    function fit(el) {
+      var size = 26;
+      el.style.fontSize = size + 'px';
+      while (el.scrollWidth > el.clientWidth && size > 12) {
+        size -= 1;
+        el.style.fontSize = size + 'px';
+      }
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () { fit(l1); fit(l2); });
+    }
+
+    window.cameraCheck = { update: update };
+
+    // Open faceplate.html?demo in a browser: click the plate to cycle the three states.
+    if (location.search.indexOf('demo') !== -1) {
+      var demo = [
+        { connected: true, mbps: 5000, model: 'EOS R6', mp: 20.1 },
+        { connected: true, mbps: 480, model: 'EOS R6', mp: 20.1 },
+        { connected: false }
+      ];
+      var i = 0;
+      update(demo[0]);
+      document.addEventListener('click', function () { i = (i + 1) % demo.length; update(demo[i]); });
+    } else {
+      update({ connected: false });
+    }
+  })();
+</script>
+</body>
+</html>

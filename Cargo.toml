@@ -1,0 +1,13 @@
+[package]
+name = "camera-check"
+version = "0.1.0"
+edition = "2021"
+description = "Quick tether check: is the camera visible over USB (is the cable carrying data)?"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"

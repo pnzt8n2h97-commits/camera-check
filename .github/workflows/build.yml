@@ -1,0 +1,21 @@
+name: Build Mac app
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build app and DMG
+        run: |
+          chmod +x build-dmg.sh
+          ./build-dmg.sh
+
+      - name: Save the DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: CameraCheck-dmg
+          path: CameraCheck.dmg
