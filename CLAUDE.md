@@ -9,7 +9,7 @@ Not a developer. Wants plain, step-by-step instructions, one step at a time. Exp
 ## What exists (all in this folder)
 - `Cargo.toml`: no dependencies, size-optimized release profile.
 - `src/main.rs`: the CLI. `camera-check` (one-time check, exit 0 found / 1 not found / 2 scan failed), `--watch` (live connect/disconnect events), `--all` (list every USB device).
-  - macOS reads `system_profiler SPUSBDataType`; Linux reads `/sys/bus/usb/devices`; Windows uses PowerShell (no link speed there).
+  - macOS reads `system_profiler SPUSBHostDataType` (falls back to `SPUSBDataType`; on the user's Apple Silicon Mac only the Host one has data); Linux reads `/sys/bus/usb/devices`; Windows uses PowerShell (no link speed there).
   - Link speed: negotiated speed, USB generation, theoretical max GB/s, plus a verdict. It is the negotiated speed, not a measured transfer.
   - Megapixels: USB does not report them, so there is a built-in table (`SPECS`, about 90 Canon, Nikon, Sony, Fujifilm, Panasonic, OM System bodies), matched by exact normalized model name. Unknown models say "unknown" and are never guessed. Numbers were written from memory, not checked against spec sheets.
   - 4 unit tests (parsers, speeds, megapixel lookup). They pass on Linux.
@@ -18,7 +18,7 @@ Not a developer. Wants plain, step-by-step instructions, one step at a time. Exp
 
 ## NOT yet verified (first jobs)
 1. Nothing has ever run on a real Mac or with a real camera. The previous environment was Linux with no USB and no macOS tooling.
-2. The macOS parser was written from memory of `system_profiler SPUSBDataType` output. Run it, compare against real output with the camera plugged in, and fix the parser. Newer macOS may print a different layout (also check `SPUSBHostDataType`).
+2. The macOS parser first failed on the user's real Mac (it found no camera) because newer macOS uses `SPUSBHostDataType` and the labels "USB Vendor ID", "USB Product ID", "Link Speed". It was fixed using their real output, now a unit test (`mac_host_format_real_output`: Sony ILCE-7RM5 at 10 Gb/s behind VIA Labs hubs). Still to confirm on the real Mac that the fixed build detects the camera.
 3. Run `cargo test`, `cargo build --release`, then `./build-dmg.sh`, fix anything that breaks.
 4. Check the camera model name macOS reports matches the `SPECS` keys. Ask the user which camera they shoot and make sure it is in the table with a correct megapixel value.
 

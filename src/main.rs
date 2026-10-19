@@ -271,7 +271,24 @@ fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
 
 fn list_devices() -> Result<Vec<Dev>, String> {
     if cfg!(target_os = "macos") {
-        run("system_profiler", &["SPUSBDataType"]).map(|t| parse_mac(&t))
+        // Newer macOS (Apple Silicon) keeps the USB list under SPUSBHostDataType and leaves
+        // SPUSBDataType empty; older ones are the other way round. Try both.
+        let mut last_err = None;
+        for ty in ["SPUSBHostDataType", "SPUSBDataType"] {
+            match run("system_profiler", &[ty]) {
+                Ok(t) => {
+                    let devs = parse_mac(&t);
+                    if !devs.is_empty() {
+                        return Ok(devs);
+                    }
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        match last_err {
+            Some(e) => Err(e),
+            None => Ok(Vec::new()),
+        }
     } else if cfg!(target_os = "windows") {
         let ps = "Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB\\VID_*' } \
                   | ForEach-Object { $_.InstanceId + '|' + $_.FriendlyName }";
@@ -351,11 +368,13 @@ fn parse_mac(text: &str) -> Vec<Dev> {
         if t.is_empty() {
             continue;
         }
-        if let Some(v) = t.strip_prefix("Product ID:") {
+        // Newer macOS writes "USB Product ID:", "USB Vendor ID:" and "Link Speed:";
+        // older versions write "Product ID:", "Vendor ID:" and "Speed:".
+        if let Some(v) = t.strip_prefix("USB Product ID:").or_else(|| t.strip_prefix("Product ID:")) {
             pid = hex4(v);
-        } else if let Some(v) = t.strip_prefix("Vendor ID:") {
+        } else if let Some(v) = t.strip_prefix("USB Vendor ID:").or_else(|| t.strip_prefix("Vendor ID:")) {
             vid = hex4(v);
-        } else if let Some(v) = t.strip_prefix("Speed:") {
+        } else if let Some(v) = t.strip_prefix("Link Speed:").or_else(|| t.strip_prefix("Speed:")) {
             mbps = parse_mac_speed(v);
         } else if t.ends_with(':') {
             flush(&mut devs, &name, vid, pid, mbps);
@@ -552,6 +571,77 @@ mod tests {
         assert!((max_gbytes(5000) - 0.625).abs() < 1e-9);
         assert!(verdict(480).starts_with("USB 2"));
         assert!(verdict(5000).starts_with("Fast"));
+    }
+
+    #[test]
+    fn mac_host_format_real_output() {
+        // Real `system_profiler SPUSBHostDataType` output from an Apple Silicon Mac (trimmed).
+        let sample = r#"USB:
+
+    USB 3.1 Bus:
+
+      Location ID: 0x00000000
+      Connection Type: Built-in
+      Driver: AppleT8112USBXHCI
+
+    USB 3.1 Bus:
+
+      Location ID: 0x02000000
+      Connection Type: Built-in
+      Driver: AppleT8112USBXHCI
+
+        USB3.1 Hub:
+
+          Location ID: 0x02200000
+          Connection Type: Removable
+          Manufacturer: VIA Labs, Inc.
+          Serial Number: 000000001
+          Link Speed: 10 Gb/s
+          USB Vendor ID: 0x2109
+          USB Product ID: 0x0822
+          USB Product Version: 0x9013
+
+            USB3.1 Hub:
+
+              Location ID: 0x02210000
+              Connection Type: Removable
+              Manufacturer: VIA Labs, Inc.
+              Serial Number: 000000001
+              Link Speed: 10 Gb/s
+              USB Vendor ID: 0x2109
+              USB Product ID: 0x0822
+              USB Product Version: 0x9013
+
+                ILCE-7RM5:
+
+                  Location ID: 0x02211000
+                  Connection Type: Removable
+                  Manufacturer: Sony
+                  Serial Number: D085E014DB66
+                  Link Speed: 10 Gb/s
+                  USB Vendor ID: 0x054c
+                  USB Product ID: 0x0e0c
+                  USB Product Version: 0x0100
+                  Power Allocated: 4.48 W (896 mA)
+
+        USB2.0 Hub:
+
+          Location ID: 0x02100000
+          Connection Type: Removable
+          Manufacturer: VIA Labs, Inc.
+          Serial Number: 000000001
+          Link Speed: 480 Mb/s
+          USB Vendor ID: 0x2109
+          USB Product ID: 0x2822
+          USB Product Version: 0x9013
+"#;
+        let d = parse_mac(sample);
+        assert_eq!(d.len(), 4, "three hubs and one camera, buses have no IDs");
+        let cam = d.iter().find(|x| x.name == "ILCE-7RM5").expect("camera parsed");
+        assert_eq!((cam.vid, cam.pid, cam.mbps), (0x054c, 0x0e0c, Some(10000)));
+        assert_eq!(d.iter().filter(|x| is_camera(x)).count(), 1, "hubs are not cameras");
+        assert_eq!(megapixels(cam), Some(("Sony A7R V", 61.0)));
+        assert_eq!(usb_generation(10000), "USB 3.1 SuperSpeed+");
     }
 
     fn cam(vid: u16, name: &str) -> Dev {
